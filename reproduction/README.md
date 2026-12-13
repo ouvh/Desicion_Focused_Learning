@@ -51,13 +51,21 @@ Run: `python run_all.py --workers 6` then `python plot_figures.py`.
 
 ## Protocol (paper → ours)
 
+**Scope for now: the three methods MSE-r, SPO-full and SPO-relax.** The QPTL baseline (Wilder et al.)
+is left out of the runs and figures; the compatibility patches for it are kept in `compat.py`.
+
 * Data, splits (552/60/177 days), linear model, optimisers, evaluation frequency: identical to the code.
-* Knapsack: 10 seeds for MSE-r and SPO-relax (as in the paper), 10 seeds of SPO-full on the two capacities of
-  Fig. 2/3, 5 seeds of QPTL; 15 epochs (MSE-r: 50 full-batch epochs as logged).
-* Scheduling: 3 seeds instead of 10; instance-1 10 epochs, instance-2/3 6 epochs; QPTL only on instance-1
-  (2 seeds × 4 epochs, the authors' QPTL runs took 4-14 h each).
+* Knapsack: 10 seeds of each method on every capacity (as in the paper); SPO 15 epochs,
+  MSE-r 50 full-batch epochs (as logged).
+* Scheduling: 3 seeds instead of 10, each method on the three instances; SPO 10 epochs on instance-1,
+  6 epochs on instance-2/3; MSE-r 30 epochs. SPO-full and SPO-relax use the hyper-parameters of the
+  authors' `Load*_SPO_timelimit.csv` logs (the only scheduling logs that contain both variants).
+* Fig. 4 therefore compares MSE-r / SPO-full / SPO-relax (the paper compares MSE-r / QPTL / SPO-relax);
+  Fig. 5 (SPO-relax vs QPTL) is not produced.
 * Not reproduced: Table 2 (hard ICON instances, 6 h of solving per run and per instance), the
   MSE-warm-start column of Table 1.
+* Cost: about 60 CPU-hours (`python run_all.py --dry`). The largest share is SPO-full on scheduling
+  instance-3 (exact MIP solves during training, about 4 h per run).
 
 ## Results
 

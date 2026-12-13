@@ -4,13 +4,11 @@
     python run_all.py --only knapsack        # subset
     python run_all.py --dry                  # just list the jobs
 
-Protocol (paper -> ours):
-  knapsack  : 10 runs per method/capacity in the paper. Ours: 10 seeds for MSE-r and SPO-relax,
-              10 seeds of SPO-full on the two capacities shown in Fig. 2/3, 5 seeds of QPTL
-              (QPTL is the slowest method). SPO / QPTL trained 15 epochs, MSE-r 50 epochs (as logged).
-  energy    : 10 runs in the paper. Ours: 3 seeds; instance-1 SPO-relax/full 10 epochs (Fig. 2/3),
-              instance-2/3 SPO-relax 6 epochs, MSE-r 30 epochs, QPTL 2 seeds x 4 epochs on instance-1 only
-              (larger QPs exceed the size-limited Gurobi licence).
+Protocol (paper -> ours). Only the three methods MSE-r, SPO-full and SPO-relax (QPTL left out for now):
+  knapsack  : 10 runs per method/capacity in the paper. Ours: 10 seeds of all three methods on every
+              capacity. SPO trained 15 epochs, MSE-r 50 epochs (as logged).
+  energy    : 10 runs in the paper. Ours: 3 seeds of all three methods on the three instances;
+              SPO 10 epochs on instance-1, 6 epochs on instance-2/3; MSE-r 30 epochs.
   table 1   : SPO-relax, 1 epoch, per warm-start configuration, 2 seeds.
 """
 import argparse
@@ -28,22 +26,21 @@ PY = sys.executable
 
 def jobs():
     J = []  # (group, est_minutes, out_file, argv)
-    # ---- energy (long jobs first)
+    # ---- energy (long jobs first). SPO-full and SPO-relax share the hyper-parameters of the
+    # authors' *_SPO_timelimit.csv logs (the only logs that contain both variants).
+    epochs = {"load1": 10, "load2": 6, "load6": 6}
+    est = {"spo_full": {"load1": 90, "load2": 100, "load6": 240},
+           "spo_relax": {"load1": 25, "load2": 25, "load6": 60}}
     for s in range(3):
-        J.append(("energy", 90, f"energy_load1_spo_full_s{s}.csv",
-                  ["run_energy.py", "--instance", "load1", "--method", "spo_full", "--seed", s, "--epochs", 10, "--hp", "fig23"]))
-        J.append(("energy", 60, f"energy_load6_spo_relax_s{s}.csv",
-                  ["run_energy.py", "--instance", "load6", "--method", "spo_relax", "--seed", s, "--epochs", 6]))
-        J.append(("energy", 25, f"energy_load1_spo_relax_s{s}.csv",
-                  ["run_energy.py", "--instance", "load1", "--method", "spo_relax", "--seed", s, "--epochs", 10, "--hp", "fig23"]))
-        J.append(("energy", 25, f"energy_load2_spo_relax_s{s}.csv",
-                  ["run_energy.py", "--instance", "load2", "--method", "spo_relax", "--seed", s, "--epochs", 6]))
+        for m in ["spo_full", "spo_relax"]:
+            for inst in ["load6", "load2", "load1"]:
+                J.append(("energy", est[m][inst], f"energy_{inst}_{m}_s{s}.csv",
+                          ["run_energy.py", "--instance", inst, "--method", m, "--seed", s,
+                           "--epochs", epochs[inst], "--hp", "fig23"]))
         for inst in ["load1", "load2", "load6"]:
             J.append(("energy", 15, f"energy_{inst}_mse_s{s}.csv",
                       ["run_energy.py", "--instance", inst, "--method", "mse", "--seed", s, "--epochs", 30]))
-    for s in range(2):
-        J.append(("energy", 90, f"energy_load1_qptl_s{s}.csv",
-                  ["run_energy.py", "--instance", "load1", "--method", "qptl", "--seed", s, "--epochs", 4]))
+    J.sort(key=lambda j: -j[1])
     # ---- table 1: warm-starting the solver (reset=1,presolve=0 is the plain baseline)
     for s in range(2):
         for inst in ["load1", "load2", "load6"]:
@@ -54,20 +51,14 @@ def jobs():
                            "--reset", r, "--presolve", p, "--tag", tag]))
     # ---- knapsack
     caps = {"unweighted": range(5, 46, 5), "weighted": range(30, 211, 30)}
-    fig23 = {"unweighted": 10, "weighted": 60}
     for kind, cs in caps.items():
         for c in cs:
             for s in range(10):
-                J.append(("knapsack", 4, f"knapsack_{kind}_spo_relax_c{c}_s{s}.csv",
-                          ["run_knapsack.py", "--kind", kind, "--method", "spo_relax", "--capacity", c, "--seed", s, "--epochs", 15]))
+                for m, est_min in [("spo_full", 5), ("spo_relax", 4)]:
+                    J.append(("knapsack", est_min, f"knapsack_{kind}_{m}_c{c}_s{s}.csv",
+                              ["run_knapsack.py", "--kind", kind, "--method", m, "--capacity", c, "--seed", s, "--epochs", 15]))
                 J.append(("knapsack", 1, f"knapsack_{kind}_mse_c{c}_s{s}.csv",
                           ["run_knapsack.py", "--kind", kind, "--method", "mse", "--capacity", c, "--seed", s, "--epochs", 50]))
-                if c == fig23[kind]:
-                    J.append(("knapsack", 5, f"knapsack_{kind}_spo_full_c{c}_s{s}.csv",
-                              ["run_knapsack.py", "--kind", kind, "--method", "spo_full", "--capacity", c, "--seed", s, "--epochs", 15]))
-                if s < 5:
-                    J.append(("knapsack", 8, f"knapsack_{kind}_qptl_c{c}_s{s}.csv",
-                              ["run_knapsack.py", "--kind", kind, "--method", "qptl", "--capacity", c, "--seed", s, "--epochs", 15]))
     return J
 
 

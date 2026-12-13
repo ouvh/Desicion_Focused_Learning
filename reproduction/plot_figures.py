@@ -232,7 +232,7 @@ def fig3(A, O):
 
 def best_checkpoint(d, min_sub):
     """eda.ipynb rule: per model, (hyperparams, logging step) with the lowest mean validation regret
-    (SPO/QPTL restricted to subepoch > min_sub, i.e. after ~1 epoch); return all test values there."""
+    (SPO restricted to subepoch > min_sub, i.e. after ~1 epoch); return all test values there."""
     rows = []
     for m, g in d.groupby("model"):
         if m != "MSE-r":
@@ -246,17 +246,18 @@ def best_checkpoint(d, min_sub):
 
 
 def fig4(A, O):
-    fig, axes = two_rows(3, "Fig. 4 - Test regret of the validation-selected model: MSE-r, QPTL, SPO-relax", h=4.4)
+    fig, axes = two_rows(3, "Fig. 4 - Test regret of the validation-selected model: MSE-r, SPO-full, SPO-relax (QPTL left out)", h=4.4)
     summary = []
-    order = ["MSE-r", "QPTL", "SPO-relax"]
+    order = ["MSE-r", "SPO-full", "SPO-relax"]
     for r, (lab, df) in enumerate([("authors' logs", A), ("our re-run", O)]):
         for c, dom in enumerate(["unweighted", "weighted", "energy"]):
             ax = axes[r, c]
             parts = []
             for cap in sorted(df[df.domain == dom].cap.unique(), key=lambda v: (str(type(v)), v)):
-                d = pick(df, dom, cap, order, src=None if dom != "energy" else "fig45")
+                # energy: the authors' *_SPO_timelimit.csv logs are the only ones with both SPO variants
+                d = pick(df, dom, cap, order, src=None if dom != "energy" else "fig23")
                 if dom == "energy":
-                    d = d[d.src != "fig23"]
+                    d = d[d.src != "fig45"]
                 b = best_checkpoint(d, 550 if dom == "energy" else 600)
                 parts.append(b)
             if not parts or all(p.empty for p in parts):
@@ -337,7 +338,7 @@ if __name__ == "__main__":
     print("authors rows:", len(A), " our rows:", len(O))
     fig1(A, O); fig2(A, O); fig3(A, O)
     S = fig4(A, O)
-    fig5(A, O)
+    # fig5(A, O)  # SPO-relax vs QPTL: QPTL left out for now
     print(table1())
     if S is not None:
         print(S.round(1).to_string())

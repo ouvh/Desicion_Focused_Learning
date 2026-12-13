@@ -85,7 +85,26 @@ def run(job):
     with open(log, "w") as f:
         rc = subprocess.call([PY, "-W", "ignore"] + [str(a) for a in argv], cwd=HERE, stdout=f, stderr=subprocess.STDOUT)
     status = "ok" if rc == 0 and os.path.exists(os.path.join(RES, out)) else f"FAILED rc={rc}"
+    if status != "ok":  # show the error, the full traceback is in logs/<job>.log
+        with open(log, errors="replace") as f:
+            lines = [ln.strip() for ln in f if ln.strip()]
+        err = [ln for ln in lines if "Error" in ln or "error" in ln] or lines[-1:]
+        status += f" -> {err[-1][:200] if err else 'no output'}  [log: logs/{os.path.basename(log)}]"
     return out, status, time.time() - t
+
+
+def prepare():
+    """One-off setup done BEFORE the workers start, so parallel jobs never race on it:
+    extract the scheduling instances and compile/cache the numba knapsack solvers."""
+    sys.path.insert(0, HERE)
+    os.chdir(HERE)
+    os.makedirs(RES, exist_ok=True); os.makedirs(LOG, exist_ok=True)
+    from run_energy import ensure_icon_data
+    ensure_icon_data()
+    import numpy as np
+    from fast_knapsack import knapsack_exact, knapsack_relax
+    V, w = np.ones((1, 3)), np.array([1, 2, 3])
+    knapsack_exact(V, w, 3); knapsack_relax(V, w, 3)
 
 
 def main():
@@ -102,6 +121,8 @@ def main():
         for j in todo:
             print(j[2])
         return
+    print("preparing (data extraction, numba compilation)...", flush=True)
+    prepare()
     done = 0
     with ThreadPoolExecutor(a.workers) as ex:
         for out, status, dt in ex.map(run, todo):

@@ -1,3 +1,5 @@
 icon_data/
+icon_data_tmp_*/
+icon_data_broken_*/
 __pycache__/
 logs/

@@ -38,10 +38,40 @@ QPTL_HP = {"load1": {"optimizer": optim.Adam, "lr": 0.01, "tau": 100000.0}}
 MSE_HP = {"lr": 0.1}
 
 
-def instance_file(name):
-    if not os.path.isdir(DATA):
+def ensure_icon_data():
+    """Extract EnergyCost/ICON_data.zip once. Safe when many processes start at the same time:
+    each extracts into its own temporary folder, which is then renamed into place atomically."""
+    marker = os.path.join(DATA, ".complete")
+    if os.path.exists(marker):
+        return
+    import shutil
+    import tempfile
+    parent = os.path.dirname(DATA)
+    if os.path.isdir(DATA):  # left half-extracted by an older version of this function: move it away
+        try:
+            os.rename(DATA, tempfile.mktemp(prefix="icon_data_broken_", dir=parent))
+        except OSError:
+            pass
+    tmp = tempfile.mkdtemp(prefix="icon_data_tmp_", dir=parent)
+    try:
         with zipfile.ZipFile(os.path.join(REPO, "EnergyCost", "ICON_data.zip")) as z:
-            z.extractall(DATA)
+            z.extractall(tmp)
+        open(os.path.join(tmp, ".complete"), "w").close()
+        try:
+            os.rename(tmp, DATA)
+        except OSError:  # another process finished first
+            if not os.path.exists(marker):
+                raise
+    finally:
+        if os.path.isdir(tmp):
+            shutil.rmtree(tmp, ignore_errors=True)
+        for d in os.listdir(parent):
+            if d.startswith("icon_data_broken_"):
+                shutil.rmtree(os.path.join(parent, d), ignore_errors=True)
+
+
+def instance_file(name):
+    ensure_icon_data()
     return os.path.join(DATA, name, "day01.txt")
 
 

@@ -95,7 +95,13 @@ def main():
     ap.add_argument("--presolve", type=int, default=1)
     ap.add_argument("--warmstart", type=int, default=0)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--impl", choices=["fast", "original"], default="fast",
+                    help="fast = fast_icon.py wrapper (same Gurobi model, vectorised objective/solution I/O)")
     args = ap.parse_args()
+    if args.impl == "fast":
+        import fast_icon, ICON
+        import EnergyCost.ICON as ICON_pkg
+        fast_icon.patch(ICON); fast_icon.patch(ICON_pkg)
     random.seed(args.seed); np.random.seed(args.seed); torch.manual_seed(args.seed)
     torch.set_num_threads(1)
 
@@ -133,6 +139,7 @@ def main():
     df["hyperparams"] = str({k: (v.__name__ if isinstance(v, type) else v) for k, v in hp.items()})
     df["reset"], df["presolve"], df["warmstart"] = args.reset, args.presolve, args.warmstart
     df["wall_time"] = time.time() - start
+    df["impl"] = args.impl
     os.makedirs(OUT, exist_ok=True)
     tag = f"_{args.tag}" if args.tag else ""
     path = os.path.join(OUT, f"energy_{args.instance}_{args.method}{tag}_s{args.seed}.csv")

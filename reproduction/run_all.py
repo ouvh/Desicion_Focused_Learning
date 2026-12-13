@@ -10,6 +10,9 @@ Protocol (paper -> ours). Only the three methods MSE-r, SPO-full and SPO-relax (
   energy    : 10 runs in the paper. Ours: 3 seeds of all three methods on the three instances;
               SPO 10 epochs on instance-1, 6 epochs on instance-2/3; MSE-r 30 epochs.
   table 1   : SPO-relax, 1 epoch, per warm-start configuration, 2 seeds.
+  fig3      : knapsack panels of Fig. 3 (time axis) re-run with the original Gurobi-based code, 5 seeds.
+Knapsack uses fast_knapsack.py and scheduling uses fast_icon.py by default (check_fast.py shows both
+reproduce the original results).
 """
 import argparse
 import os
@@ -29,8 +32,10 @@ def jobs():
     # ---- energy (long jobs first). SPO-full and SPO-relax share the hyper-parameters of the
     # authors' *_SPO_timelimit.csv logs (the only logs that contain both variants).
     epochs = {"load1": 10, "load2": 6, "load6": 6}
-    est = {"spo_full": {"load1": 90, "load2": 100, "load6": 240},
-           "spo_relax": {"load1": 25, "load2": 25, "load6": 60}}
+    # minutes per run, from 1-epoch benchmarks with the fast wrapper (7 jobs sharing an 8-core laptop);
+    # load6 SPO-full is a conservative guess
+    est = {"spo_full": {"load1": 39, "load2": 21, "load6": 150},
+           "spo_relax": {"load1": 29, "load2": 16, "load6": 99}}
     for s in range(3):
         for m in ["spo_full", "spo_relax"]:
             for inst in ["load6", "load2", "load1"]:
@@ -50,15 +55,24 @@ def jobs():
                           ["run_energy.py", "--instance", inst, "--method", "spo_relax", "--seed", s, "--epochs", 1,
                            "--reset", r, "--presolve", p, "--tag", tag]))
     # ---- knapsack
+    # fast implementation (fast_knapsack.py, identical trajectories - see check_fast.py)
     caps = {"unweighted": range(5, 46, 5), "weighted": range(30, 211, 30)}
     for kind, cs in caps.items():
         for c in cs:
             for s in range(10):
-                for m, est_min in [("spo_full", 5), ("spo_relax", 4)]:
+                for m, est_min in [("spo_full", 0.5), ("spo_relax", 0.4)]:
                     J.append(("knapsack", est_min, f"knapsack_{kind}_{m}_c{c}_s{s}.csv",
                               ["run_knapsack.py", "--kind", kind, "--method", m, "--capacity", c, "--seed", s, "--epochs", 15]))
-                J.append(("knapsack", 1, f"knapsack_{kind}_mse_c{c}_s{s}.csv",
+                J.append(("knapsack", 0.2, f"knapsack_{kind}_mse_c{c}_s{s}.csv",
                           ["run_knapsack.py", "--kind", kind, "--method", "mse", "--capacity", c, "--seed", s, "--epochs", 50]))
+    # Fig. 3 plots test regret against SOLVER time: that axis only means something with the authors'
+    # Gurobi oracle, so the two Fig. 3 panels are also run with the original implementation.
+    for kind, c in [("unweighted", 10), ("weighted", 60)]:
+        for s in range(5):
+            for m, est_min, ep in [("spo_full", 5, 15), ("spo_relax", 4, 15), ("mse", 1, 50)]:
+                J.append(("fig3", est_min, f"knapsack_{kind}_{m}_orig_c{c}_s{s}.csv",
+                          ["run_knapsack.py", "--kind", kind, "--method", m, "--capacity", c, "--seed", s,
+                           "--epochs", ep, "--impl", "original"]))
     return J
 
 

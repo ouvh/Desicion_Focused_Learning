@@ -29,6 +29,8 @@ def main():
     ap.add_argument("--capacity", type=int, required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--epochs", type=int, default=None)
+    ap.add_argument("--impl", choices=["fast", "original"], default="fast",
+                    help="fast = fast_knapsack.py (checked identical by check_fast.py); original = authors' classes")
     args = ap.parse_args()
 
     random.seed(args.seed)
@@ -40,7 +42,17 @@ def main():
     cap = args.capacity
     start = time.time()
 
-    if args.method == "mse":
+    if args.impl == "fast" and args.method in ("mse", "spo_relax", "spo_full"):
+        from fast_knapsack import FastKnapsackLearner
+        relax = args.method == "spo_relax"
+        hp = dict(MSE_HP[args.kind]) if args.method == "mse" else spo_hp(args.kind, cap, relax)
+        hp_used = dict(hp)
+        opt = OPT[hp.pop("optimizer")]
+        clf = FastKnapsackLearner("mse" if args.method == "mse" else "spo", cap, weights,
+                                  args.epochs or (50 if args.method == "mse" else 12), opt,
+                                  relax=relax, validation_relax=relax, **hp)
+        df = clf.fit(X_tr, y_tr, X_val, y_val, X_te, y_te)
+    elif args.method == "mse":
         from SPO_dp_lr import Pytorch_regression
         hp = dict(MSE_HP[args.kind])
         opt = OPT[hp.pop("optimizer")]
@@ -74,8 +86,10 @@ def main():
     df["hyperparams"] = str(hp_used)
     df["total_time"] = time.time() - start
     df["solver"] = compat.KNAPSACK_SOLVER
+    df["impl"] = args.impl
     os.makedirs(OUT, exist_ok=True)
-    path = os.path.join(OUT, f"knapsack_{args.kind}_{args.method}_c{cap}_s{args.seed}.csv")
+    tag = "" if args.impl == "fast" else "_orig"
+    path = os.path.join(OUT, f"knapsack_{args.kind}_{args.method}{tag}_c{cap}_s{args.seed}.csv")
     df.to_csv(path, index=False)
     print(f"saved {path}  ({time.time() - start:.0f}s, best test regret {df['test_regret_full'].min():.2f})")
 

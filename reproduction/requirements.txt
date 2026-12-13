@@ -1,0 +1,14 @@
+# Python 3.10. Versions used for the reproduction (Windows, CPU only).
+# Install PyTorch first, CPU wheel is enough (no GPU needed):
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.0
+gurobipy==13.0.3        # free pip licence (size-limited) is enough
+numpy==2.2.6
+pandas==2.3.3           # keep < 3.0: get_energy.py relies on in-place interpolate on a column view
+scikit-learn==1.7.2
+scipy==1.15.3
+matplotlib==3.10.9
+seaborn==0.13.2
+numba==0.68.1           # fast knapsack solvers (falls back to slower numpy code if missing)
+# Only needed for the QPTL baseline (currently not run):
+#   pip install cvxpy==1.7.5 && pip install --no-deps qpth==0.0.18

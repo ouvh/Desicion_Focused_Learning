@@ -107,8 +107,10 @@ def load_ours():
         if d.empty or "_s99" in f:
             continue
         m = d["method"].iloc[0]
-        frames.append(_std(d, d["kind"].iloc[0], "capacity", MODEL_NAME[m], "validation_regret_full",
-                           "test_regret_full", epoch_from_sub=(m != "mse"), train_mse="train_loss"))
+        k = _std(d, d["kind"].iloc[0], "capacity", MODEL_NAME[m], "validation_regret_full",
+                 "test_regret_full", epoch_from_sub=(m != "mse"), train_mse="train_loss")
+        k["impl"] = "original" if "_orig_" in os.path.basename(f) else "fast"
+        frames.append(k)
     for f in glob.glob(os.path.join(OURS, "energy_*.csv")):
         d = pd.read_csv(f)
         if d.empty or "smoke" in f or "_ws" in f:
@@ -117,7 +119,7 @@ def load_ours():
         frames.append(_std(d, "energy", INST[d["instance"].iloc[0]], MODEL_NAME[m], "validation_regret_full",
                            "test_regret_full", epoch_from_sub=(m != "mse"), src="all"))
     if not frames:
-        return pd.DataFrame(columns=COLS + ["source"])
+        return pd.DataFrame(columns=COLS + ["source", "impl"])
     df = pd.concat(frames, ignore_index=True)
     df["source"] = "our re-run"
     return df
@@ -334,9 +336,14 @@ def table1():
 
 if __name__ == "__main__":
     A = load_authors()
-    O = load_ours()
+    O_all = load_ours()
+    O_all["impl"] = O_all["impl"].fillna("fast") if "impl" in O_all else "fast"
+    # knapsack time axis (Fig. 3) only from runs of the original Gurobi-based code; everything else from
+    # the fast implementation (identical trajectories, see check_fast.py)
+    O = O_all[O_all.impl != "original"]
+    O3 = O_all[(O_all.domain == "energy") | (O_all.impl == "original")]
     print("authors rows:", len(A), " our rows:", len(O))
-    fig1(A, O); fig2(A, O); fig3(A, O)
+    fig1(A, O); fig2(A, O); fig3(A, O3)
     S = fig4(A, O)
     # fig5(A, O)  # SPO-relax vs QPTL: QPTL left out for now
     print(table1())

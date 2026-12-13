@@ -30,6 +30,9 @@ python run_all.py --status              # progress, from another terminal while 
 python plot_figures.py                  # figures/ (top row: authors' logs, bottom row: re-run)
 ```
 
+* On a SLURM cluster, do not run on the login node: `conda activate spo && sbatch run_slurm.sh` from
+  `reproduction/` (one node, 40 CPUs, 8 h; edit the `#SBATCH` lines for your partition/account).
+  Follow with `tail -f slurm-<jobid>.out` or `python run_all.py --status`; resubmit if it times out.
 * Gurobi: the free pip licence (size-limited to 2000 variables/constraints) is enough for everything we run.
   `gurobi.env` sets `Threads 1` so parallel runs do not oversubscribe the CPU. Run the scripts from
   `reproduction/` so that file is picked up.

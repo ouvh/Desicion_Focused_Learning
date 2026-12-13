@@ -19,7 +19,7 @@ import os
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
@@ -83,7 +83,7 @@ def run(job):
     t = time.time()
     log = os.path.join(LOG, out.replace(".csv", ".log"))
     with open(log, "w") as f:
-        rc = subprocess.call([PY, "-W", "ignore"] + [str(a) for a in argv], cwd=HERE, stdout=f, stderr=subprocess.STDOUT)
+        rc = subprocess.call([PY, "-u", "-W", "ignore"] + [str(a) for a in argv], cwd=HERE, stdout=f, stderr=subprocess.STDOUT)
     status = "ok" if rc == 0 and os.path.exists(os.path.join(RES, out)) else f"FAILED rc={rc}"
     if status != "ok":  # show the error, the full traceback is in logs/<job>.log
         with open(log, errors="replace") as f:
@@ -112,22 +112,56 @@ def main():
     ap.add_argument("--workers", type=int, default=7)
     ap.add_argument("--only", default=None, help="energy | table1 | knapsack")
     ap.add_argument("--dry", action="store_true")
+    ap.add_argument("--status", action="store_true", help="show progress of a run (can be used while it runs)")
     a = ap.parse_args()
     os.makedirs(RES, exist_ok=True); os.makedirs(LOG, exist_ok=True)
     J = [j for j in jobs() if a.only is None or j[0] == a.only]
     todo = [j for j in J if not os.path.exists(os.path.join(RES, j[2]))]
     print(f"{len(J)} jobs, {len(todo)} to run, ~{sum(j[1] for j in todo) / 60:.1f} CPU-hours", flush=True)
+    if a.status:
+        return status(J)
     if a.dry:
         for j in todo:
             print(j[2])
         return
     print("preparing (data extraction, numba compilation)...", flush=True)
     prepare()
+    print(f"started {min(a.workers, len(todo))} workers; lines appear as jobs FINISH (long scheduling jobs take hours,\n"
+          f"knapsack jobs seconds). Progress at any time: python run_all.py --status", flush=True)
     done = 0
     with ThreadPoolExecutor(a.workers) as ex:
-        for out, status, dt in ex.map(run, todo):
+        futures = [ex.submit(run, j) for j in todo]
+        for fut in as_completed(futures):
+            out, st, dt = fut.result()
             done += 1
-            print(f"[{time.strftime('%H:%M:%S')}] {done}/{len(todo)} {out}: {status} ({dt / 60:.1f} min)", flush=True)
+            print(f"[{time.strftime('%H:%M:%S')}] {done}/{len(todo)} {out}: {st} ({dt / 60:.1f} min)", flush=True)
+
+
+def status(J):
+    """Progress from the files on disk: results/ = finished, logs/ without result = running or failed."""
+    from collections import Counter
+    done, tot, running = Counter(), Counter(), []
+    now = time.time()
+    for g, est, out, _ in J:
+        tot[g] += 1
+        log = os.path.join(LOG, out.replace(".csv", ".log"))
+        if os.path.exists(os.path.join(RES, out)):
+            done[g] += 1
+        elif os.path.exists(log):
+            age = (now - os.path.getmtime(log)) / 60
+            last = ""
+            with open(log, errors="replace") as f:
+                lines = [ln.strip() for ln in f if ln.strip()]
+            if lines:
+                last = lines[-1][:110]
+            running.append((out, est, age, last))
+    for g in tot:
+        print(f"{g:9s} {done[g]:4d} / {tot[g]:4d} finished")
+    print(f"{'total':9s} {sum(done.values()):4d} / {sum(tot.values()):4d} finished")
+    if running:
+        print("\nstarted, no result yet (running, or failed if the log is old):")
+        for out, est, age, last in running:
+            print(f"  {out:45s} est. {est:5.0f} min | log updated {age:5.1f} min ago | {last}")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ pip install -r requirements.txt
 python check_fast.py oracles            # optional sanity checks (a few minutes)
 python run_all.py --dry                 # list jobs and estimated CPU-hours
 python run_all.py --workers N           # N = number of physical cores minus 1 or 2
+python run_all.py --status              # progress, from another terminal while it runs
 python plot_figures.py                  # figures/ (top row: authors' logs, bottom row: re-run)
 ```
 

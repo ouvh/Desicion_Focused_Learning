@@ -1,7 +1,7 @@
 """Launch the whole reproduction grid in parallel (resumable: finished jobs are skipped).
 
     python run_all.py --workers 7            # everything
-    python run_all.py --only knapsack        # subset
+    python run_all.py --only knapsack        # subset (energy | table1 | knapsack | fig3 | surrogate)
     python run_all.py --dry                  # just list the jobs
 
 Protocol (paper -> ours). Only the three methods MSE-r, SPO-full and SPO-relax (QPTL left out for now):
@@ -10,6 +10,8 @@ Protocol (paper -> ours). Only the three methods MSE-r, SPO-full and SPO-relax (
   energy    : 10 runs in the paper. Ours: 3 seeds of all three methods on the three instances;
               SPO 10 epochs on instance-1, 6 epochs on instance-2/3; MSE-r 30 epochs.
   table 1   : SPO-relax, 1 epoch, per warm-start configuration, 2 seeds.
+  surrogate : our method (NN surrogate of the solver, surrogate_knapsack.py), 10 seeds, every capacity,
+              lr 1e-2 and 1e-3, plus the refresh variant (lr 1e-3); 15 epochs like SPO.
   fig3      : knapsack panels of Fig. 3 (time axis) re-run with the original Gurobi-based code, 5 seeds.
 Knapsack uses fast_knapsack.py and scheduling uses fast_icon.py by default (check_fast.py shows both
 reproduce the original results).
@@ -65,6 +67,17 @@ def jobs():
                               ["run_knapsack.py", "--kind", kind, "--method", m, "--capacity", c, "--seed", s, "--epochs", 15]))
                 J.append(("knapsack", 0.2, f"knapsack_{kind}_mse_c{c}_s{s}.csv",
                           ["run_knapsack.py", "--kind", kind, "--method", "mse", "--capacity", c, "--seed", s, "--epochs", 50]))
+    # ---- our method: NN surrogate of the knapsack solution map (surrogate_knapsack.py). Same protocol as
+    # SPO (one step per day, 15 epochs); two learning rates (the validation regret picks one, as for the
+    # other methods' hyper-parameters) and a variant that refreshes the surrogate on current predictions.
+    for kind, cs in caps.items():
+        for c in cs:
+            for s in range(10):
+                for m, lr, tag in [("surrogate", 0.01, "_lr1e2"), ("surrogate", 0.001, "_lr1e3"),
+                                   ("surrogate_refresh", 0.001, "_lr1e3")]:
+                    J.append(("surrogate", 2, f"knapsack_{kind}_{m}{tag}_c{c}_s{s}.csv",
+                              ["run_knapsack.py", "--kind", kind, "--method", m, "--capacity", c, "--seed", s,
+                               "--epochs", 15, "--lr", lr, "--tag", tag]))
     # Fig. 3 plots test regret against SOLVER time: that axis only means something with the authors'
     # Gurobi oracle, so the two Fig. 3 panels are also run with the original implementation.
     for kind, c in [("unweighted", 10), ("weighted", 60)]:
@@ -110,7 +123,7 @@ def prepare():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=7)
-    ap.add_argument("--only", default=None, help="energy | table1 | knapsack")
+    ap.add_argument("--only", default=None, help="energy | table1 | knapsack | fig3 | surrogate")
     ap.add_argument("--dry", action="store_true")
     ap.add_argument("--status", action="store_true", help="show progress of a run (can be used while it runs)")
     a = ap.parse_args()

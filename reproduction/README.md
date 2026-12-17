@@ -10,6 +10,7 @@ Original code: <https://github.com/JayMan91/aaai_predit_then_optimize> (cloned i
 | `hparams.py` | hyper-parameters recovered from the authors' raw logs (lowest mean validation regret, the rule of `eda/eda.ipynb`) |
 | `run_knapsack.py` | one knapsack run (MSE-r, SPO-relax, SPO-full or QPTL) with the authors' classes |
 | `run_energy.py` | one energy-scheduling run (ICON easy instances load1/load2/load6) |
+| `surrogate_knapsack.py` | **our method**: decision-focused learning through a learned neural surrogate of the solver (see below) |
 | `run_all.py` | the whole grid, in parallel, resumable |
 | `plot_figures.py` | Figures 1-5 + Table 1. **Top row = authors' raw logs (`experiments/Results`), bottom row = our re-run** |
 | `results/`, `logs/`, `figures/` | outputs |
@@ -105,9 +106,69 @@ is left out of the runs and figures; the compatibility patches for it are kept i
   Fig. 5 (SPO-relax vs QPTL) is not produced.
 * Not reproduced: Table 2 (hard ICON instances, 6 h of solving per run and per instance), the
   MSE-warm-start column of Table 1.
-* Cost with the optimised implementation: about 29 CPU-hours (`python run_all.py --dry`), down from about
+* Cost with the optimised implementation: about 29 CPU-hours for the reproduction (+16 for our method) (`python run_all.py --dry`), down from about
   60 with the original code (knapsack 24 h -> 3 h). Scheduling is now ~20 h of it, mostly the exact MIP
   test-set evaluation on instance-3 (177 MIPs of ~0.2 s, 11 times per epoch).
+
+## Our method: learning through a neural surrogate of the solver (`surrogate_knapsack.py`)
+
+**Idea.** The map from costs to the optimal solution, c -> x\*(c), is piecewise constant, so its gradient
+is zero almost everywhere; SPO+ replaces it with a hand-designed subgradient. Instead we
+1. **learn the map**: an MLP g_phi(c) ~ x\*(c) (48 -> 256 -> 256 -> 48, sigmoid output, input divided by
+   its mean absolute value because x\* is scale invariant), trained with binary cross-entropy on
+   60 000 pairs (c, x\*(c)) labelled by the exact knapsack solver;
+2. **freeze phi** and train the linear price predictor c_hat = f_theta(features) with the loss
+   -c_true . g_phi(c_hat) (the regret up to a constant), back-propagating through g_phi with respect to
+   its **input only**. The solver is never called inside the training loop, only to label data and to
+   evaluate.
+
+The surrogate must be accurate where the predictor's outputs lie, so the cost pool mixes: the true
+training costs, the true costs plus Gaussian noise, predictions of linear models around the
+least-squares fit, predictions of randomly initialised linear models, and interpolations between the
+least-squares predictions and the truth. `surrogate_refresh` also adds the current predictions to the
+pool every 3 epochs and fine-tunes g_phi on them.
+
+The protocol is the same as SPO: one step per day, 15 epochs, exact-oracle evaluation every 20 days,
+and median regret. Adam is used with lr 1e-2 or 1e-3, and the validation regret selects one, as for the
+other methods' hyper-parameters. A run takes about 1.5 min, of which about 40 s is generating the pool
+and training g_phi.
+
+**Gradient diagnostics (the hypothesis test).** Once per epoch, on 64 fixed training days, the
+gradient of each loss with respect to c_hat is compared, by cosine, with a reference: a Monte-Carlo
+estimate (100 antithetic pairs, exact solver) of the gradient of the *perturbed* regret
+E_z[-c . x\*(c_hat + s z)], with s = 0.2 std(c_hat) (Berthet et al. 2020). This is done for the
+surrogate gradient, the SPO+ subgradient x\*(2c_hat - c) - x\*(c), and the MSE gradient 2(c_hat - c).
+
+Columns `cos_*_pert` hold the comparison in cost space (per day, averaged) and `cos_theta_*_pert` in
+parameter space (summed over the 64 days, the direction the optimiser follows). Because the
+reference is itself a noisy estimate, `cos_pert_pert` (two independent estimates) gives the ceiling.
+A value c / sqrt(ceiling) approximates the cosine with the exact smoothed gradient.
+
+Outputs: `results/knapsack_{kind}_surrogate[_refresh]_lr{1e2,1e3}_c{cap}_s{seed}.csv`. In
+`figures/`: the NN-surrogate bars in the bottom row of Fig. 4, `fig_surrogate_gradients.png` and
+`summary_surrogate_gradients.csv`. Grid: `python run_all.py --only surrogate` (480 jobs, about 16 CPU-hours).
+
+**Small test (2 seeds, 6 epochs, 4 capacities; not the final protocol).** Test regret at the
+validation-selected checkpoint (in brackets: at the last checkpoint):
+
+| | MSE-r | SPO-full | NN-surrogate lr 1e-2 | NN-surrogate lr 1e-3 | + refresh (lr 1e-3) |
+|---|---|---|---|---|---|
+| unweighted c10 | 21.3 | 17.3 | **16.4** (21.7) | 34.5 (18.5) | 34.5 (15.3) |
+| unweighted c20 | 28.8 | 55.5 (28.2) | 22.0 | 22.1 | **20.5** |
+| weighted c60 | 687 | 562 | **560** | 709 (558) | 568 |
+| weighted c150 | 397 | 253 | 260 | **242** | 249 |
+
+* **Regret.** The surrogate is at the level of SPO-full and clearly better than MSE-r, with no solver
+  call during training. The surrogate reaches 91-96% bit accuracy (12-25% of instances exactly right).
+* **Parameter-space gradient.** Averaged over training, the cosine with the smoothed-regret gradient
+  is 0.44 / 0.51 for the surrogate (unweighted / weighted), against 0.42 / 0.24 for SPO+ and
+  0.29 / 0.21 for MSE; the ceiling is 0.58 / 0.60. At initialisation the values are 0.96 (surrogate),
+  0.86 (SPO+) and 0.79 (MSE).
+* **Cost-space gradient.** Per instance, SPO+ is closer to the reference (0.27 / 0.18) than the
+  surrogate (0.14 / 0.15), whose per-day gradients are not much better than MSE's.
+
+So the evidence so far is that the surrogate gives good *aggregate* descent directions, not accurate
+per-instance gradients. The full grid (10 seeds, 15 epochs) should settle this.
 
 ## Results
 

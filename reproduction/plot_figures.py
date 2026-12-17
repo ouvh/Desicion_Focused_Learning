@@ -26,8 +26,10 @@ FIG = os.path.join(HERE, "figures")
 os.makedirs(FIG, exist_ok=True)
 N_TRAIN = 552  # training days = knapsacks / schedules per epoch
 
-PALETTE = {"MSE-r": "#4C72B0", "SPO-full": "#DD8452", "SPO-relax": "#55A868", "QPTL": "#C44E52"}
-MARKERS = {"MSE-r": "v", "SPO-full": "D", "SPO-relax": "*", "QPTL": "s"}
+PALETTE = {"MSE-r": "#4C72B0", "SPO-full": "#DD8452", "SPO-relax": "#55A868", "QPTL": "#C44E52",
+           "NN-surrogate": "#8172B3", "NN-surrogate+refresh": "#937860"}
+MARKERS = {"MSE-r": "v", "SPO-full": "D", "SPO-relax": "*", "QPTL": "s", "NN-surrogate": "o",
+           "NN-surrogate+refresh": "P"}
 sns.set_style("whitegrid")
 sns.set_context("talk", font_scale=0.8)
 
@@ -96,7 +98,8 @@ def load_authors():
 
 
 # ----------------------------------------------------------------------------- our results
-MODEL_NAME = {"mse": "MSE-r", "spo_full": "SPO-full", "spo_relax": "SPO-relax", "qptl": "QPTL"}
+MODEL_NAME = {"mse": "MSE-r", "spo_full": "SPO-full", "spo_relax": "SPO-relax", "qptl": "QPTL",
+              "surrogate": "NN-surrogate", "surrogate_refresh": "NN-surrogate+refresh"}
 INST = {"load1": "instance-1", "load2": "instance-2", "load6": "instance-3"}
 
 
@@ -248,9 +251,9 @@ def best_checkpoint(d, min_sub):
 
 
 def fig4(A, O):
-    fig, axes = two_rows(3, "Fig. 4 - Test regret of the validation-selected model: MSE-r, SPO-full, SPO-relax (QPTL left out)", h=4.4)
+    fig, axes = two_rows(3, "Fig. 4 - Test regret of the validation-selected model (QPTL left out; NN-surrogate = our method, re-run only)", h=4.4)
     summary = []
-    order = ["MSE-r", "SPO-full", "SPO-relax"]
+    order = ["MSE-r", "SPO-full", "SPO-relax", "NN-surrogate", "NN-surrogate+refresh"]
     for r, (lab, df) in enumerate([("authors' logs", A), ("our re-run", O)]):
         for c, dom in enumerate(["unweighted", "weighted", "energy"]):
             ax = axes[r, c]
@@ -334,6 +337,39 @@ def table1():
     return T
 
 
+def fig_surrogate():
+    """Gradient diagnostics of the NN-surrogate runs (surrogate_knapsack.py): cosine between each method's
+    gradient and the Monte-Carlo gradient of the perturbed (smoothed) regret, along training."""
+    fs = glob.glob(os.path.join(OURS, "knapsack_*_surrogate*_c*_s*.csv"))
+    D = pd.concat([pd.read_csv(f) for f in fs], ignore_index=True) if fs else pd.DataFrame()
+    if D.empty or "cos_theta_surr_pert" not in D:
+        return None
+    D = D.dropna(subset=["cos_theta_surr_pert"]).copy()
+    D["epoch"] = D.subepoch / N_TRAIN
+    D["variant"] = D.method.map(MODEL_NAME) + " " + D.hyperparams.str.extract(r"'lr': ([\d.e-]+)")[0].radd("lr=")
+    names = {"surr": "NN-surrogate", "spo": "SPO+", "mse": "MSE", "pert": "2nd MC estimate (noise floor)"}
+    fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), sharey="row")
+    for c, kind in enumerate(["unweighted", "weighted"]):
+        d = D[D.kind == kind]
+        for r, (space, lab) in enumerate([("cos_theta_{}_pert", "parameter space (summed over 64 days)"),
+                                          ("cos_{}_pert", "cost space (mean over 64 days)")]):
+            ax = axes[r, c]
+            L = pd.concat([d.assign(gradient=names[g], cos=d[space.format(g)]) for g in names if space.format(g) in d], ignore_index=True)
+            sns.lineplot(data=L, x="epoch", y="cos", hue="gradient", ax=ax, errorbar=("ci", 95), marker="o")
+            ax.axhline(0, color="k", lw=0.8)
+            ax.set_title(f"{kind} knapsack - {lab}", fontsize=11)
+            ax.set_ylabel("cosine with smoothed-regret gradient")
+            ax.legend(fontsize=8)
+    fig.suptitle("Does the learned surrogate give a good gradient? (all capacities, seeds and NN-surrogate variants)")
+    fig.tight_layout()
+    fig.savefig(os.path.join(FIG, "fig_surrogate_gradients.png"), dpi=130, bbox_inches="tight")
+    plt.close(fig)
+    cols = [c for c in D if c.startswith("cos_")]
+    S = D.groupby(["kind", "capacity", "variant"])[cols].mean().round(3)
+    S.to_csv(os.path.join(FIG, "summary_surrogate_gradients.csv"))
+    return S
+
+
 if __name__ == "__main__":
     A = load_authors()
     O_all = load_ours()
@@ -346,6 +382,7 @@ if __name__ == "__main__":
     fig1(A, O); fig2(A, O); fig3(A, O3)
     S = fig4(A, O)
     # fig5(A, O)  # SPO-relax vs QPTL: QPTL left out for now
+    fig_surrogate()
     print(table1())
     if S is not None:
         print(S.round(1).to_string())

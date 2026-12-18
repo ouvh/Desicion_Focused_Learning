@@ -141,34 +141,36 @@ surrogate gradient, the SPO+ subgradient x\*(2c_hat - c) - x\*(c), and the MSE g
 
 Columns `cos_*_pert` hold the comparison in cost space (per day, averaged) and `cos_theta_*_pert` in
 parameter space (summed over the 64 days, the direction the optimiser follows). Because the
-reference is itself a noisy estimate, `cos_pert_pert` (two independent estimates) gives the ceiling.
-A value c / sqrt(ceiling) approximates the cosine with the exact smoothed gradient.
+reference is itself a noisy estimate, even the exact gradient would not reach 1: with
+r = `cos_pert_pert` (two independent estimates), the ceiling is about sqrt(r), and cos / sqrt(r)
+approximates the cosine with the exact smoothed gradient.
 
 Outputs: `results/knapsack_{kind}_surrogate[_refresh]_lr{1e2,1e3}_c{cap}_s{seed}.csv`. In
 `figures/`: the NN-surrogate bars in the bottom row of Fig. 4, `fig_surrogate_gradients.png` and
 `summary_surrogate_gradients.csv`. Grid: `python run_all.py --only surrogate` (480 jobs, about 16 CPU-hours).
 
-**Small test (2 seeds, 6 epochs, 4 capacities; not the final protocol).** Test regret at the
-validation-selected checkpoint (in brackets: at the last checkpoint):
+**Small test (2 seeds, 6 epochs, 4 capacities; not the final protocol).** Mean test regret at the
+checkpoint *and learning rate* with the lowest mean validation regret (after epoch 1), the rule used
+for Fig. 4:
 
-| | MSE-r | SPO-full | NN-surrogate lr 1e-2 | NN-surrogate lr 1e-3 | + refresh (lr 1e-3) |
-|---|---|---|---|---|---|
-| unweighted c10 | 21.3 | 17.3 | **16.4** (21.7) | 34.5 (18.5) | 34.5 (15.3) |
-| unweighted c20 | 28.8 | 55.5 (28.2) | 22.0 | 22.1 | **20.5** |
-| weighted c60 | 687 | 562 | **560** | 709 (558) | 568 |
-| weighted c150 | 397 | 253 | 260 | **242** | 249 |
+| | MSE-r | SPO-full | NN-surrogate | NN-surrogate + refresh |
+|---|---|---|---|---|
+| unweighted c10 | 21.3 | **17.3** | 34.5 | 34.5 |
+| unweighted c20 | 28.8 | 28.2 | 22.0 | **20.5** |
+| weighted c60 | 687 | **562** | 709 | 568 |
+| weighted c150 | 397 | 253 | 260 | **249** |
 
-* **Regret.** The surrogate is at the level of SPO-full and clearly better than MSE-r, with no solver
-  call during training. The surrogate reaches 91-96% bit accuracy (12-25% of instances exactly right).
-* **Parameter-space gradient.** Averaged over training, the cosine with the smoothed-regret gradient
-  is 0.44 / 0.51 for the surrogate (unweighted / weighted), against 0.42 / 0.24 for SPO+ and
-  0.29 / 0.21 for MSE; the ceiling is 0.58 / 0.60. At initialisation the values are 0.96 (surrogate),
-  0.86 (SPO+) and 0.79 (MSE).
+* **Regret: mixed.** The plain surrogate beats both baselines on one capacity, is close to SPO-full on
+  one, and is worse than both SPO-full and MSE-r on two. The refresh variant is close to or better than
+  SPO-full on three capacities and fails on unweighted c10. The two seeds can differ a lot (54.8 and
+  14.2 on unweighted c10), so the checkpoint choice is unstable.
+* **Parameter-space gradient.** In these runs plus three 15-epoch checks, the mean cosine with the
+  smoothed-regret gradient is 0.44 / 0.51 for the surrogate (unweighted / weighted), 0.42 / 0.24 for
+  SPO+ and 0.29 / 0.21 for MSE: a gain over SPO+ on the weighted problem only.
 * **Cost-space gradient.** Per instance, SPO+ is closer to the reference (0.27 / 0.18) than the
-  surrogate (0.14 / 0.15), whose per-day gradients are not much better than MSE's.
+  surrogate (0.14 / 0.15).
 
-So the evidence so far is that the surrogate gives good *aggregate* descent directions, not accurate
-per-instance gradients. The full grid (10 seeds, 15 epochs) should settle this.
+The hypothesis is therefore open; the full grid (10 seeds, 15 epochs) is the actual test.
 
 ## Results
 
